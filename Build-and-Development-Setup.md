@@ -1,21 +1,24 @@
-This page explains how to set up Elovaire locally, build it, and understand the most important Gradle configuration.
+This page reflects the current build configuration in the repository.
 
 ## Requirements
 
-Recommended environment:
+Recommended local environment:
 
-- Android Studio with recent Android Gradle Plugin support
+- Android Studio with current AGP support
 - JDK 17
-- Android SDK with compile SDK 37 installed
+- Android SDK Platform 37
 - Git
-- A physical Android device for realistic media-library and playback testing
+- A physical Android device for realistic playback, permissions, notifications, and USB audio testing
 
-The app currently uses:
+The app currently builds with:
 
 - `compileSdk = 37`
 - `minSdk = 27`
 - `targetSdk = 37`
-- Java/Kotlin JVM target 17
+- Java target `17`
+- Kotlin JVM target `17`
+- Android Gradle Plugin `8.13.2`
+- Kotlin `2.3.20`
 
 ## Clone the repository
 
@@ -24,7 +27,7 @@ git clone https://github.com/droidbeauty/elovaire-music.git
 cd elovaire-music
 ```
 
-Or, for a fork:
+For a fork:
 
 ```bash
 git clone https://github.com/YOUR_USERNAME/elovaire-music.git
@@ -35,14 +38,24 @@ cd elovaire-music
 
 1. Open Android Studio.
 2. Choose **Open**.
-3. Select the cloned `elovaire-music` folder.
+3. Select the `elovaire-music` folder.
 4. Let Gradle sync finish.
-5. Select the `app` run configuration.
-6. Run on an emulator or physical device.
+5. Use the `app` run configuration.
+6. Prefer testing on a real device with local music files.
 
-A physical device is recommended because the app depends heavily on local audio files, Android media permissions, notification behavior, and system playback integration.
+## Optional local configuration
 
-## Build from command line
+The build can inject an optional Genius access token for lyrics metadata canonicalization.
+
+The token is read from the first available source in this order:
+
+1. Gradle property `GENIUS_ACCESS_TOKEN`
+2. Environment variable `GENIUS_ACCESS_TOKEN`
+3. `local.properties`
+
+The app still builds without a token. When no token is configured, Genius-based canonical matching is skipped and lyrics fall back to local sources plus the other remote providers.
+
+## Command-line builds
 
 Build a debug APK:
 
@@ -56,7 +69,7 @@ Build a release APK:
 ./gradlew assembleRelease
 ```
 
-Build an Android App Bundle:
+Build a release app bundle:
 
 ```bash
 ./gradlew bundleRelease
@@ -65,18 +78,34 @@ Build an Android App Bundle:
 Run unit tests:
 
 ```bash
-./gradlew test
+./gradlew testDebugUnitTest
 ```
 
-Run connected Android tests:
+Run connected instrumentation tests:
 
 ```bash
-./gradlew connectedAndroidTest
+./gradlew connectedDebugAndroidTest
 ```
 
-## Output file naming
+You can still run aggregate tasks such as `./gradlew test`, but the debug-specific task names are usually clearer when you are validating a local change.
 
-The app build script includes a custom `androidComponents` block that copies generated APK/AAB outputs to predictable names:
+## Current test coverage areas
+
+The repository currently includes unit tests for:
+
+- lyrics parsing and matching
+- playback progress behavior
+- custom equalizer DSP math
+- spaciousness processing
+- USB DAC volume parsing and math
+
+Instrumentation coverage currently includes USB/bit-perfect playback paths on API 34.
+
+## Output artifact naming
+
+`app/build.gradle.kts` includes an `androidComponents` block that copies outputs to stable names based on `AppBuildConfig.packageName` and the build variant.
+
+Examples:
 
 ```text
 elovaire.music.app-debug.apk
@@ -84,79 +113,50 @@ elovaire.music.app-release.apk
 elovaire.music.app-release.aab
 ```
 
-The file name is based on:
-
-```kotlin
-AppBuildConfig.packageName
-```
-
-and the build variant/build type.
-
-This helps release automation because generated artifacts have cleaner names than the default Gradle output names.
+This matters because update flows and release publishing assume predictable artifact names.
 
 ## Dependency management
 
-Dependencies are defined through the Gradle version catalog:
+Dependencies are defined through `gradle/libs.versions.toml`.
 
-```text
-gradle/libs.versions.toml
-```
+The current catalog includes versions for:
 
-The app currently uses catalog aliases for:
-
-- AndroidX Core KTX
-- Activity Compose
-- Lifecycle runtime and Compose lifecycle integration
-- Compose UI, Foundation, Animation, Material 3, tooling
+- AndroidX Core and Activity Compose
+- Lifecycle runtime and runtime-compose
+- Compose UI, Foundation, Animation, and Material 3
 - Navigation Compose
-- Android Media3 ExoPlayer, Extractor, UI, Session
+- Media3 ExoPlayer, Extractor, UI, and Session
 - Haze
 
-When updating dependencies, prefer changing versions in the version catalog instead of hardcoding versions inside `app/build.gradle.kts`.
+Prefer updating versions in the version catalog rather than hardcoding them in module build files.
 
 ## Build constants
 
-Version and package values are centralized in:
-
-```text
-buildSrc/src/main/kotlin/AppBuildConfig.kt
-```
-
-Current values are shaped like:
+Version and package values are centralized in `buildSrc/src/main/kotlin/AppBuildConfig.kt`:
 
 ```kotlin
 object AppBuildConfig {
     const val packageName = "elovaire.music.app"
-    const val versionCode = 1025
-    const val versionName = "1.7"
+    const val versionCode = 1053
+    const val versionName = "1.9.3"
 }
 ```
 
-Update these values before cutting a new release.
+Update these values before cutting a release.
 
 ## Signing release builds
 
-Do not commit keystores, passwords, or signing credentials.
+Do not commit:
 
-For personal release builds, configure signing locally through one of these approaches:
+- keystore files
+- signing passwords
+- local Gradle files containing secrets
+- private release credentials
 
-- Android Studio signing configuration
-- local `gradle.properties`
-- environment variables
-- a private CI secret store
+Keep signing material in local config or CI secrets.
 
-Keep signing data outside the repository.
+## Practical setup notes
 
-## Troubleshooting
-
-### Gradle sync fails
-
-Check that the installed Android SDK supports the compile SDK used by the project. Also confirm that Android Studio is using a compatible JDK, preferably JDK 17.
-
-### App installs but cannot see local music
-
-Check Android media permission behavior for the Android version being tested. Android 13+ uses `READ_MEDIA_AUDIO`; older versions use `READ_EXTERNAL_STORAGE`.
-
-### Release APK does not install
-
-If using a locally built release APK, make sure it is signed correctly. Android will not install unsigned release packages.
+- If library access seems empty on device, check runtime media permissions first.
+- If lyrics work inconsistently, verify whether a Genius token is configured before debugging remote matching.
+- If USB playback behavior differs between devices, test on physical hardware; emulator behavior is not representative here.
