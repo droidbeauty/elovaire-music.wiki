@@ -1,5 +1,3 @@
-# Releases Version and Updates
-
 Elovaire currently uses centralized version values plus a GitHub Releases-based update flow.
 
 ## Current version values
