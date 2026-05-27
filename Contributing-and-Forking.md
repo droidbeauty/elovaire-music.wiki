@@ -1,10 +1,8 @@
-This page is for developers who want to fork Elovaire, experiment with changes, or prepare contributions.
+This page reflects the current repository workflow and the technical areas that are most important to verify before opening a pull request.
 
-## Fork the repository
+## Fork and clone
 
-On GitHub, open the repository page and choose **Fork**.
-
-Then clone your fork:
+Fork the repository on GitHub, then clone your fork:
 
 ```bash
 git clone https://github.com/YOUR_USERNAME/elovaire-music.git
@@ -18,7 +16,7 @@ git remote add upstream https://github.com/droidbeauty/elovaire-music.git
 git fetch upstream
 ```
 
-## Keep your fork up to date
+## Keep your fork current
 
 ```bash
 git checkout main
@@ -26,150 +24,129 @@ git pull upstream main
 git push origin main
 ```
 
-## Create a feature branch
+## Create a focused branch
 
-Use a short branch name that describes the change:
+Use a short descriptive branch name:
 
 ```bash
-git checkout -b improve-now-playing-queue
+git checkout -b improve-search-animations
 ```
 
 Examples:
 
-```text
-fix-media-permission-flow
-improve-album-grid
-update-media3
-add-library-empty-state
-refactor-update-checker
-```
+- `fix-media-permission-refresh`
+- `improve-equalizer-ux`
+- `refactor-lyrics-cache`
+- `debug-usb-direct-playback`
+- `tighten-update-install-flow`
 
-## Build before changing code
+## Baseline before editing
 
-Make sure the project builds before you start:
+Make sure the current repo builds before you change anything:
 
 ```bash
 ./gradlew assembleDebug
 ```
 
-This helps separate existing setup issues from issues introduced by your own changes.
+If you are touching logic-heavy code, also run unit tests:
 
-## Development workflow
+```bash
+./gradlew testDebugUnitTest
+```
 
-A simple workflow:
+## Optional lyrics setup
 
-1. Create a branch.
-2. Make a focused change.
-3. Build locally.
-4. Test on a device when possible.
-5. Commit with a clear message.
-6. Push the branch to your fork.
-7. Open a pull request.
+If you are working on lyrics matching, you may want a local Genius token:
 
-## Commit message style
+- Gradle property `GENIUS_ACCESS_TOKEN`
+- environment variable `GENIUS_ACCESS_TOKEN`
+- `local.properties`
 
-Keep commit messages short but descriptive.
+The app builds without it, but Genius-based canonicalization will be skipped.
+
+## High-risk change areas
+
+These parts of the app deserve extra verification:
+
+### Library and storage
+
+- first launch with permission denied
+- permission granted after denial
+- manual library scan
+- newly added music appearing after refresh
+- deletion flow on scoped-storage Android versions
+
+### Playback
+
+- play/pause
+- seek and scrub
+- queue operations
+- shuffle and repeat
+- notification controls
+- background playback
+- lock-screen/external media controls
+
+### DSP and USB audio
+
+- EQ changes applied while playing
+- spaciousness and mono toggles
+- USB DAC routing
+- bit-perfect direct playback eligibility on Android 13+
+- hardware volume behavior on supported DACs
+
+### Lyrics
+
+- local embedded lyrics
+- sidecar `.lrc` and `.txt`
+- remote lookup fallback
+- cache behavior after success, timeout, and not-found results
+
+### Releases and updates
+
+- version bump
+- changelog entry
+- release APK output naming
+- update detection against GitHub Releases
+- APK install flow via `FileProvider`
+
+## Commit style
+
+Keep commits short and specific.
 
 Good examples:
 
-```text
-Fix media permission request on Android 13
-Improve album artwork fallback rendering
-Update release artifact naming
-Refactor queue state handling
-```
+- `Fix Android 13 media permission refresh`
+- `Improve synced lyrics fallback scoring`
+- `Refine equalizer spacing and labels`
+- `Handle USB DAC direct playback rebuild safely`
 
-Avoid vague messages such as:
+Avoid vague messages like:
 
-```text
-changes
-fix
-stuff
-update files
-```
+- `changes`
+- `fix stuff`
+- `update files`
 
-## What to test
+## Pull request expectations
 
-For UI changes:
-
-- light theme
-- dark theme
-- long titles
-- missing artwork
-- small screens
-- now-playing controls
-
-For playback changes:
-
-- play/pause
-- next/previous
-- queue
-- background playback
-- notification controls
-- audio focus interruptions
-
-For library changes:
-
-- fresh install
-- permission denied
-- permission granted
-- large local library
-- files with missing metadata
-- Android 13+ media permissions
-- Android 12L and older storage permissions
-
-For release/update changes:
-
-- version values
-- APK build output
-- install from file
-- upgrade from previous version
-- GitHub release metadata handling
-
-## Code style guidance
-
-General project style:
-
-- prefer Kotlin idioms
-- keep UI declarative and state-driven
-- avoid blocking the main thread
-- keep playback state centralized
-- avoid duplicating media-library logic across screens
-- handle missing metadata and artwork gracefully
-- keep release/version changes centralized
-
-## Signing and secrets
-
-Never commit:
-
-- keystore files
-- signing passwords
-- local Gradle properties containing secrets
-- API tokens
-- generated private release credentials
-
-Use local configuration or CI secrets for release signing.
-
-## Pull request notes
-
-A helpful pull request should explain:
+A good PR should explain:
 
 - what changed
 - why it changed
 - how it was tested
-- screenshots or screen recordings for UI changes
-- any known limitations
+- screenshots or recordings for UI changes
+- device details for playback or USB-specific fixes
 
 Example:
 
 ```md
 ## Summary
 
-Improves the album detail screen spacing and fallback artwork behavior.
+Improves lyrics fallback when only sidecar files are present and no remote match is available.
 
 ## Testing
 
 - Built with `./gradlew assembleDebug`
-- Tested light and dark theme
-- Tested albums with and without embedded artwork
+- Ran `./gradlew testDebugUnitTest`
+- Tested local `.lrc` and `.txt` lyrics on device
+- Confirmed queue/player UI still updates correctly
 ```
