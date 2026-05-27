@@ -1,119 +1,170 @@
-Elovaire uses Android Media3 / ExoPlayer as the foundation for playback.
+Elovaire uses Android Media3 / ExoPlayer for playback, but the current implementation adds several app-specific layers on top of the player engine: queue orchestration, progress/scrub state, notification handling, custom DSP, USB direct playback decisions, and USB DAC hardware volume support.
 
-This page explains the main playback concepts a developer should keep in mind before changing queue behavior, notification controls, playback state, equalizer integration, or the now-playing UI.
+## Core playback stack
 
-## Main technologies
+The main playback classes are:
 
-The app declares dependencies on:
+- `PlaybackManager`
+- `PlaybackNotificationController`
+- `PlaybackKeepAliveService`
+- `PlaybackProgressController`
+- `PlaybackEffectsController`
+- `EqualizerAudioProcessor`
+- `BitPerfectUsbManager`
+- `UsbDacHardwareVolumeManager`
+
+`PlaybackManager` owns the long-lived player instance and exposes state through `StateFlow`.
+
+## Media3 configuration
+
+The app currently depends on:
 
 - `media3-exoplayer`
 - `media3-extractor`
 - `media3-ui`
 - `media3-session`
 
-These libraries provide the core player engine, media extraction support, optional UI helpers, and Android media-session integration.
+The player is built with:
 
-## Playback responsibilities
+- `DefaultMediaSourceFactory`
+- `DefaultExtractorsFactory`
+- `MediaSession`
+- `setWakeMode(C.WAKE_MODE_LOCAL)`
+- `setHandleAudioBecomingNoisy(true)`
 
-A music player usually needs to coordinate several pieces of state:
+The app prefers decoder fallback and enables custom audio processors through `ElovaireRenderersFactory`.
 
-- current track
-- play/pause state
-- playback position
-- duration
+## Playback state model
+
+`PlaybackUiState` currently carries:
+
 - queue
+- current index
+- play/pause state
 - repeat mode
-- shuffle mode
-- audio focus
+- shuffle state
+- source label
+- volume
+- audio session ID
+- recent song IDs
+- recent album IDs
+
+Separate progress state comes from `PlaybackProgressController` so scrubbing can be managed without corrupting the core queue state.
+
+## Queue and transport behavior
+
+The current public playback operations include:
+
+- `playSong(...)`
+- `playAlbum(...)`
+- `enqueueSong(...)`
+- `playQueueIndex(...)`
+- `togglePlayback()`
+- `seekTo(...)`
+- `skipNext()`
+- `skipPrevious()`
+- `toggleShuffle()`
+- `cycleRepeatMode()`
+
+When playback ends with repeat off and no next item, the queue is cleared.
+
+## Audio focus and background behavior
+
+Playback requests audio focus through `AudioFocusRequest`.
+
+The manager also handles:
+
+- focus gain/loss changes
+- noisy route changes such as headphone unplug
+- foreground/background notification behavior
+- progress publishing while playing or paused
+
+Notification playback is backed by `PlaybackNotificationController`, which uses `PlayerNotificationManager` and also exposes a custom shuffle action.
+
+## MediaSession and notification integration
+
+Playback is surfaced to the system through a single `MediaSession`.
+
+This powers:
+
+- system transport controls
 - notification controls
-- media-session state
-- route/output behavior
-- user preferences such as EQ/spaciousness settings
+- lock-screen and external media UI integration
+- relaunch into `MainActivity` from playback surfaces
 
-When changing playback behavior, make sure the UI, notification, and Media3 player state remain consistent.
+When the notification becomes active, `PlaybackKeepAliveService` is used to keep playback alive in the foreground.
 
-## MediaSession integration
+## Custom DSP pipeline
 
-The README describes notification playback controls and media-session integration.
+Elovaire does not rely on the platform equalizer API for its main tone shaping. Instead it uses a custom in-app processor pipeline.
 
-Media-session integration is important because it allows Android and other surfaces to understand the app as a media player. It can affect:
+The current DSP model includes:
 
-- notification transport controls
-- lock-screen playback controls
-- headset button behavior
-- Bluetooth controls
-- assistant/media resumption behavior
-- external system UI controls
+- 18 EQ bands
+- bass control
+- treble control
+- spaciousness amount
+- spaciousness mode selection
+- mono downmix toggle
 
-Playback changes should be tested with:
+The 18 band center frequencies are:
 
-- app foreground
-- app background
-- notification controls
-- lock screen
-- Bluetooth/headset controls, if available
+```text
+30, 60, 120, 250, 350, 500, 750, 1000, 1500, 2000, 3000, 4000, 5000, 6000, 8000, 10000, 12000, 16000 Hz
+```
 
-## Queue behavior
+That means older documentation describing a 24-band EQ is no longer correct for the current app.
 
-The now-playing screen includes queue support. A clean queue implementation should define how these actions behave:
+## Spaciousness modes
 
-- play item immediately
-- add to queue
-- remove from queue
-- skip next/previous
-- shuffle queue
-- repeat one/repeat all
-- restore queue after process death, if supported
-- handle deleted/unavailable tracks
+Current spaciousness modes are:
 
-Avoid letting multiple screens maintain independent copies of queue state.
+- `Off`
+- `StereoWidth`
+- `CrossfeedDepth`
+- `EarlyReflectionRoom`
+- `Philharmony`
+- `HaasSpace`
+- `HarmonicAir`
 
-## Audio focus and auto pause
+These are implemented inside the custom processor layer, not as simple UI presets only.
 
-The README mentions an auto-pause feature so playback does not disrupt other apps that might play other media.
+## USB direct playback and bit-perfect eligibility
 
-When working on this area, consider these cases:
+`BitPerfectUsbManager` evaluates whether direct playback should be used on eligible USB output routes.
 
-- another media app starts playback
-- a phone call arrives
-- Bluetooth device disconnects
-- headphones are unplugged
-- another app temporarily ducks audio
-- the user manually resumes playback
+Current conditions include:
 
-Audio focus behavior should feel respectful and predictable.
+- Android 13+ only
+- an eligible USB sink must be routed
+- Bluetooth routes disable this path
+- signal-altering effects must be inactive
+- the active output format must be compatible with `AudioManager.getDirectPlaybackSupport(...)`
 
-## Equalizer and audio effects
+If those conditions hold, the player can be rebuilt without signal processing for direct playback.
 
-The README mentions a built-in 24-band EQ and spaciousness presets.
+## USB DAC hardware volume
 
-When changing sound processing:
+The app also contains USB Audio Class hardware volume support through:
 
-- keep settings persistent
-- avoid applying effects twice
-- make sure playback continues safely when effects are unavailable
-- test on different Android versions and devices
-- assume device/vendor audio stacks may behave differently
-- avoid crashing if an audio effect cannot be initialized
+- `UsbAudioClassVolumeParser`
+- `UsbDacHardwareVolumeManager`
+- `UsbDacHardwareVolumeModels`
 
-## Playback testing checklist
+If a connected DAC exposes a writable feature-unit volume control, Elovaire can:
 
-Before merging playback changes, test:
+- detect the volume range
+- read current hardware volume when possible
+- write normalized hardware volume steps
+- remember per-device hardware volume
+- bypass software volume ownership for that route
 
-- play/pause
-- seek
-- next/previous
-- queue changes
-- repeat and shuffle
-- background playback
-- notification controls
-- lock-screen controls
-- audio focus interruption
-- large local files
-- files with unusual metadata
-- app restart during or after playback
-- update/install flow if playback is active
+This is a specialized feature and should always be validated on real hardware.
 
-## Developer principle
+## Developer guidance
 
-Playback code should be treated as stateful infrastructure. Keep it predictable, centralized, and easy to reason about. Small UI changes should not accidentally create new player instances or reset playback state.
+- Keep playback state centralized in `PlaybackManager`.
+- Do not duplicate queue state in screens.
+- If you touch DSP, retest USB direct playback eligibility because effects can disable that path.
+- If you touch volume logic, retest normal speaker playback, Bluetooth output, and supported USB DACs.
+- Validate notification, lock-screen, and background playback together after any state-machine changes.
