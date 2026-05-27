@@ -1,125 +1,146 @@
-Elovaire uses Jetpack Compose for its Android UI.
+Elovaire's UI is built entirely with Jetpack Compose, but the current app structure is intentionally shell-heavy: one large root screen coordinates navigation, overlays, update banners, permission gating, and now-playing presentation.
 
-The UI is intended to feel polished, artwork-led, and calm while still providing quick access to library browsing and playback controls.
+## Main UI entry points
 
-## Main UI technologies
+The current UI boot path is:
 
-The app declares dependencies on:
+1. `MainActivity`
+2. `ElovaireTheme`
+3. `ElovaireRoot`
 
-- Compose UI
-- Compose UI Graphics
-- Compose Foundation
-- Compose Animation
-- Compose Material 3
-- Compose UI tooling and previews
-- Navigation Compose
-- Lifecycle Runtime Compose
-- Haze
+`MainActivity` is responsible for:
 
-## UI design direction
+- edge-to-edge setup
+- the cold-start splash experience
+- theme transition overlay behavior
+- notification deep-link handling into the player overlay
 
-Elovaire’s interface is built around:
+## Root screen structure
 
-- album and artwork presentation
-- compact playback controls
-- a full now-playing experience
-- lyrics and queue surfaces
-- light/dark theme support
-- smooth Android-native motion
-- visually consistent, minimal screens
+`ui/screens/ElovaireRoot.kt` is the main UI shell. It currently coordinates:
 
-## Compose development guidance
+- runtime permission state
+- library state collection
+- playback state collection
+- settings/preferences state
+- navigation
+- top-level chrome
+- update banner visibility
+- playlist dialogs
+- changelog sheet
+- full-screen now-playing overlay
 
-When adding or changing composables:
+This file is intentionally central, but it is also one of the most architecture-sensitive parts of the app.
 
-- keep composables small and focused
-- pass immutable UI state where possible
-- pass events upward instead of directly mutating global state
-- keep heavy work outside composables
-- avoid loading large artwork directly on the main thread
-- preview reusable UI pieces when practical
-- test both light and dark theme behavior
+## Top-level destinations
 
-## Navigation
+The current bottom-navigation destinations are:
 
-The app uses Navigation Compose.
+- `home`
+- `albums`
+- `playlists`
+- `search`
 
-When adding screens, define:
+These are the only top-level tabs today.
 
-- the route
-- required arguments
-- optional arguments
-- how the screen is reached
-- whether it appears in primary navigation
-- back behavior
-- whether it should preserve playback controls
+## Detail and utility routes
 
-Music apps often have many entry points into the same screen, such as album details from search, artist view, queue, playlist, or now playing. Keep route definitions consistent to avoid duplicated screen logic.
+The current navigation graph also includes:
 
-## Artwork-led surfaces
+- album detail
+- playlist detail
+- artist detail
+- genre detail
+- library collection detail
+- settings
+- equalizer
+- changelog
+- about
 
-Artwork is central to the visual identity of Elovaire.
+The app uses Navigation Compose for those screens.
 
-When dealing with artwork:
+## Important correction about the player screen
 
-- treat artwork as optional
-- provide graceful fallback visuals
-- avoid blocking UI while artwork loads
-- avoid unnecessary recomposition caused by bitmap-heavy state
-- consider memory usage with large libraries
-- verify contrast in both light and dark themes
+The code still defines a `PLAYER_ROUTE` constant, but the full now-playing experience is currently shown as an overlay outside the `NavHost`, not as a normal navigation destination.
 
-## Haze and visual effects
+That means player open/close behavior is driven by overlay state and transition snapshots rather than standard back-stack navigation.
 
-The project uses Haze for frosted/blur-style UI layers.
+## Home and browsing surfaces
 
-Blur and transparency can make the app feel refined, but they should be used carefully:
+The current UI experience includes:
 
-- avoid making text hard to read
-- test on lower-end devices
-- keep important controls clear
-- avoid excessive nested blur effects
-- verify performance during scrolling and playback
+- first-launch permission loading flow
+- recently added albums
+- recently played songs
+- favorite/recommended albums derived from play history
+- album, artist, and genre browsing
+- playlist creation and management
+- search with recent history
 
-## Now-playing surfaces
+Favorites, playlists, play counts, and search history all come from `PreferenceStore`, not a database layer.
 
-Elovaire includes both a compact now-playing bar and a full now-playing screen.
+## Now-playing experience
 
-Developer considerations:
+The playback UI has two coordinated surfaces:
 
-- both surfaces should reflect the same playback state
-- actions should be consistent between compact and expanded controls
-- queue and lyrics overlays should not desync from the active track
-- playback controls should remain responsive during transitions
-- background artwork effects should not compromise readability
+- a compact dock/mini-player
+- a full-screen now-playing overlay
 
-## Theme behavior
+The full player currently includes:
 
-The README describes built-in light and dark theme support.
+- queue management
+- lyrics presentation
+- repeat and shuffle controls
+- volume control
+- favorite toggling
+- fast album jump from the current track
 
-When changing theme code:
+Lyrics and queue are surfaced inside the player, so UI changes there should always be tested against active playback state.
 
-- check light mode
-- check dark mode
-- check system-following behavior, if supported
-- verify text contrast
-- verify icon contrast
-- verify album-art fallback colors
-- verify notification and system bar appearance
+## Visual system
 
-## UI testing checklist
+The app's visual identity is currently built around:
 
-Before merging UI changes, test:
+- large artwork surfaces
+- blurred/frosted chrome via Haze
+- custom motion helpers in `ui/motion/ElovaireMotion.kt`
+- shared top-bar chrome
+- adaptive artwork-derived player tinting
 
-- first launch
-- empty library state
-- large library state
-- missing artwork
-- long song titles
-- long album names
-- long artist names
-- portrait layout on small and large phones
-- light and dark theme
-- now-playing transition
-- queue and lyrics overlays
-- playback controls while scrolling
+`Artwork.kt` also keeps an in-memory cache for decoded artwork and gradients to avoid repeated heavy work during navigation and playback transitions.
+
+## Settings and utility surfaces
+
+The current settings flow exposes:
+
+- theme mode
+- text size preset
+- bass boost
+- spaciousness quick controls
+- mono playback
+- equalizer entry point
+- manual library scan
+- manual update check
+- changelog access
+
+The app also has:
+
+- a dedicated changelog screen
+- a changelog bottom sheet from the top-bar menu
+- an about screen driven by `res/xml/info_screen`
+
+## Update and permission UI
+
+Two UI flows are easy to miss when documenting the app:
+
+1. Update availability is shown as a banner over the main chrome.
+2. Permission onboarding blocks the normal app shell until media permission is resolved.
+
+Those are part of the current user experience and should be treated as first-class UI flows, not edge cases.
+
+## Developer guidance
+
+- Keep expensive work out of composables.
+- Preserve shared playback state between mini-player and full player.
+- Treat `ElovaireRoot.kt` changes as high-risk because they can affect navigation, overlays, and system UI all at once.
+- Test both light and dark themes, missing artwork, long titles, and small screens after UI work.
