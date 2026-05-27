@@ -1,145 +1,125 @@
-Elovaire uses centralized version values and GitHub Releases-based distribution/update behavior.
+# Releases Version and Updates
 
-This page explains what to update before a release and what to consider when changing update-related code.
+Elovaire currently uses centralized version values plus a GitHub Releases-based update flow.
 
-## Version values
+## Current version values
 
-The app version values are centralized in:
-
-```text
-buildSrc/src/main/kotlin/AppBuildConfig.kt
-```
-
-The current structure is:
+Version identity is centralized in `buildSrc/src/main/kotlin/AppBuildConfig.kt`:
 
 ```kotlin
 object AppBuildConfig {
     const val packageName = "elovaire.music.app"
-
-    // Internal build number used by Android for upgrades.
-    const val versionCode = 1025
-
-    // User-facing version shown in the app.
-    const val versionName = "1.7"
+    const val versionCode = 1053
+    const val versionName = "1.9.3"
 }
 ```
 
-Android uses `versionCode` to determine whether one installed APK can upgrade another. The user sees `versionName`.
+`versionCode` controls Android upgrade ordering. `versionName` is the user-facing label.
 
-## Release rule
+## Release checklist
 
-For every public release:
+For a public release:
 
 1. Increase `versionCode`.
 2. Update `versionName`.
-3. Update changelog XML if the release notes are shown inside the app.
-4. Build the release artifact.
-5. Test install/upgrade behavior.
-6. Publish the APK through GitHub Releases.
+3. Update `app/src/main/res/xml/changelog.xml`.
+4. Build and sign the release APK.
+5. Test clean install and upgrade install.
+6. Publish the APK to GitHub Releases.
 
-## Changelog
+## In-app changelog
 
-The README notes that changelog entries are defined in:
+The app reads changelog content from:
 
 ```text
 app/src/main/res/xml/changelog.xml
 ```
 
-Keep this file aligned with GitHub release notes when possible.
+The current parser is `ChangelogRepository`, and the UI shows the current app version's release entry first.
 
-Good changelog entries are short and user-focused:
+Keep the XML aligned with the shipped build, even if the GitHub release body contains additional detail.
 
-- Added …
-- Improved …
-- Fixed …
-- Changed …
-- Removed …
+## Update check behavior
 
-## Release artifact naming
+`AppUpdateManager` checks GitHub Releases automatically during app startup and can also be triggered manually from Settings.
 
-The Gradle build script copies generated APK and AAB files to predictable names based on the package name and build type.
+The manager currently:
 
-Examples:
+- ignores draft releases
+- ignores prereleases
+- fetches from the GitHub Releases API, not just a hardcoded web page
+- picks an APK asset from the release assets
+- compares release versions against the installed `BuildConfig.VERSION_NAME`
+- allows users to dismiss a specific available version
 
-```text
-elovaire.music.app-debug.apk
-elovaire.music.app-release.apk
-elovaire.music.app-release.aab
-```
+Dismissed-version state is stored in `PreferenceStore`.
 
-This behavior is implemented in the `androidComponents` block in `app/build.gradle.kts`.
+## GitHub endpoints used
 
-## GitHub Releases update flow
+The current code checks:
 
-The README describes an OTA update flow based on automatic GitHub release checks.
+- `https://api.github.com/repos/droidbeauty/elovaire-music/releases`
+- `https://api.github.com/repos/droidbeauty/elovaire-music/releases/latest`
 
-When working on update behavior, consider:
+The list endpoint is tried first so the app can choose the highest newer non-draft, non-prerelease APK-bearing release.
 
-- network failure
-- no release available
-- malformed release metadata
-- release exists but has no APK asset
-- APK download fails
-- user cancels installation
-- Android blocks install from unknown sources
-- app updates successfully and receives package replacement event
+## Asset selection behavior
 
-## Install permissions and FileProvider
+The updater prefers APK assets whose names:
 
-The manifest declares:
+- end in `.apk`
+- and contain either `release` or the application ID
+
+If no such asset exists, it falls back to the first `.apk` asset in the release.
+
+Because the app resolves assets through the API, a perfectly fixed asset filename is helpful but not strictly required for in-app update detection.
+
+## Download and install flow
+
+The current install flow is:
+
+1. Download the selected APK into `cacheDir/updates`
+2. Expose it through `FileProvider`
+3. Launch `ACTION_VIEW` with APK MIME type
+4. Grant read URI permission to the installer
+
+Relevant manifest pieces:
 
 ```xml
 <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 ```
 
-and configures an `androidx.core.content.FileProvider`.
+and the `androidx.core.content.FileProvider` declaration backed by `@xml/file_paths`.
 
-The update flow should use content URIs provided through `FileProvider` rather than unsafe raw `file://` paths.
+## Post-install behavior
 
-## Package replacement receiver
-
-The manifest declares:
-
-```xml
-<receiver
-    android:name=".data.update.AppUpdateInstallReceiver"
-    android:exported="false">
-    <intent-filter>
-        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-    </intent-filter>
-</receiver>
-```
-
-This receiver can be used to react after the app package has been replaced by an update.
-
-## Direct latest APK links
-
-A GitHub URL like this only works if the release asset filename is stable:
+After installation, `AppUpdateInstallReceiver` listens for:
 
 ```text
-https://github.com/droidbeauty/elovaire-music/releases/latest/download/elovaire.music.app-release.apk
+android.intent.action.MY_PACKAGE_REPLACED
 ```
 
-If the asset filename changes between releases, use the safer latest release page instead:
+It currently:
 
-```text
-https://github.com/droidbeauty/elovaire-music/releases/latest
-```
+- deletes cached APK installers from `cacheDir/updates`
+- relaunches `MainActivity`
 
-For README buttons, the release page link is safer unless release assets always use the same filename.
+## What to verify when touching updates
 
-## Release checklist
+- no newer release available
+- newer release available
+- release body present or empty
+- release with no APK asset
+- interrupted download
+- install prompt opens with a valid `content://` URI
+- app relaunches cleanly after package replacement
+- dismissed-version behavior resets when appropriate
 
-Before publishing:
+## Direct download links
 
-- `versionCode` increased
-- `versionName` updated
-- changelog updated
-- release APK built
-- release APK installed on a clean device
-- upgrade tested from previous release
-- playback works after upgrade
-- library permission still works after upgrade
-- update checker recognizes the new release
-- GitHub release notes written
-- APK asset uploaded
+Direct "latest download" URLs only work if the asset filename remains stable across releases.
+
+The safer public links are still:
+
+- release page: `https://github.com/droidbeauty/elovaire-music/releases/latest`
+- repository releases list: `https://github.com/droidbeauty/elovaire-music/releases`
