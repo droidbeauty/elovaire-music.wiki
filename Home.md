@@ -16,7 +16,7 @@ Elovaire is a native Android music player for offline libraries stored on the de
 | [Library and Metadata](Library-and-Metadata) | MediaStore scanning, indexed extensions, metadata and local collections |
 | [Playback Architecture](Playback-Architecture) | Media3 configuration, supported audio formats, queue and notifications |
 | [Audio Processing and USB Output](Audio-Processing-and-USB-Output) | Equalizer, sound processing and USB direct-output eligibility |
-| [Lyrics](Lyrics) | Local and online lyric resolution and caching |
+| [Lyrics feature](Lyrics feature) | Local and online lyric resolution and caching |
 | [Interface and Personalization](Interface-and-Personalization) | Navigation, themes, typography, search, favorites and playlists |
 | [Updates and Permissions](Updates-and-Permissions) | App updater, foreground playback and permissions |
 | [Development and Building](Development-and-Building) | Build stack and local build commands |
