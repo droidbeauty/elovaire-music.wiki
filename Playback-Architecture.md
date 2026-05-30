@@ -42,10 +42,10 @@ Elovaire's signal processing is currently **in-app DSP**, not a chain of platfor
 
 Elovaire also contains a separate direct-playback path for eligible USB routes. This path is not always active.
 
-- The app's current `minSdk` is **29** (`Android 10`), not 27.
-- Bit-perfect/direct playback routing logic is present, but it only becomes eligible on **Android 13+** where the app can query direct playback support through `AudioManager.getDirectPlaybackSupport(...)`.
-- If signal-altering effects are active, Elovaire marks the route as `EffectsActive` and does **not** use the direct path.
-- When direct playback is eligible, `PlaybackManager` rebuilds the player with `enableSignalProcessing = false`, which removes the app's audio processors for that route.
+- The app's current `minSdk` is **29** (`Android 10`)
+- Bit-perfect/direct playback routing logic is present, but it only becomes eligible on **Android 13+** where the app can query direct playback support through `AudioManager.getDirectPlaybackSupport(...)`
+- If signal-altering effects are active, Elovaire marks the route as `EffectsActive` and does **not** use the direct path
+- When direct playback is eligible, `PlaybackManager` rebuilds the player with `enableSignalProcessing = false`, which removes the app's audio processors for that route
 
 That means the direct/bit-perfect path should be documented as a conditional route optimization, not as the default playback mode for every device or output.
 
