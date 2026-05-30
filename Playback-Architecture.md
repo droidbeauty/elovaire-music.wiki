@@ -1,4 +1,6 @@
-Elovaire playback is built on **AndroidX Media3 / ExoPlayer 1.10.0** using `media3-exoplayer`, `media3-extractor`, `media3-ui`, and `media3-session`. The player uses a custom `ElovaireRenderersFactory` backed by `DefaultAudioSink`, enables decoder fallback, prefers installed extension renderers, and enables constant-bitrate seeking for formats such as MP3 and ADTS AAC.
+Elovaire playback is currently built on **AndroidX Media3 / ExoPlayer 1.10.1** using `media3-exoplayer`, `media3-extractor`, `media3-ui`, and `media3-session`. The app does not ship optional Media3 software decoder extensions, so real-world codec coverage comes from a mix of Media3 container support and Android platform decoders on the device.
+
+The playback stack is centered on a custom `PlaybackManager` plus a custom `ElovaireRenderersFactory` backed by `DefaultAudioSink`. The player enables decoder fallback, prefers extension renderers if any are bundled, enables constant-bitrate seeking for formats such as MP3 and ADTS AAC, sets `WAKE_MODE_LOCAL`, and handles noisy-route disconnects. It also sets `setAudioAttributes(..., false)`, which means audio focus is handled by Elovaire's own `AudioFocusRequest` logic rather than by Media3 automatically.
 
 ```kotlin
 private val extractorsFactory = DefaultExtractorsFactory()
@@ -23,46 +25,87 @@ private fun createPlayer(enableSignalProcessing: Boolean): ExoPlayer {
 }
 ```
 
+### Current playback-effect architecture
+
+Elovaire's signal processing is currently **in-app DSP**, not a chain of platform audio-session effects. `PlaybackEffectsController` exposes a single `EqualizerAudioProcessor`, and that processor owns the current effect stack:
+
+- 18-band equalizer
+- bass shaping
+- treble shaping
+- spaciousness amount and mode
+- mono downmix
+- reverb
+
+`PlaybackEffectsController.updateAudioSessionId(...)` is intentionally a no-op, which is a good shorthand for the current architecture: the app no longer depends on attaching Android audio effects to a player audio session.
+
+### Direct / bit-perfect playback path
+
+Elovaire also contains a separate direct-playback path for eligible USB routes. This path is not always active.
+
+- The app's current `minSdk` is **29** (`Android 10`), not 27.
+- Bit-perfect/direct playback routing logic is present, but it only becomes eligible on **Android 13+** where the app can query direct playback support through `AudioManager.getDirectPlaybackSupport(...)`.
+- If signal-altering effects are active, Elovaire marks the route as `EffectsActive` and does **not** use the direct path.
+- When direct playback is eligible, `PlaybackManager` rebuilds the player with `enableSignalProcessing = false`, which removes the app's audio processors for that route.
+
+That means the direct/bit-perfect path should be documented as a conditional route optimization, not as the default playback mode for every device or output.
+
 ### Supported local playback formats
 
-The table below describes support in the **current application build**. Elovaire declares `minSdk = 27` (Android 8.1), and it does **not** bundle Media3 software decoder extensions such as FFmpeg, FLAC, or Opus extensions. Consequently, extraction/container support comes from Media3 while actual audio decoding and high-resolution limits are determined by Android platform decoders and the connected output device.
+The table below reflects the **current application build**. Because Elovaire now targets `minSdk = 29`, Android 10 level decoder guarantees matter more than the older Android 8.1 assumptions in the previous draft.
 
-For lossy codecs, the table reports bitrate and/or decoded sample-rate support where Android publishes a guarantee. For lossless or uncompressed audio, it reports PCM bit depth and sample-rate limits where documented.
-
-| Format / common file type | Current build support | Documented baseline capability for Elovaire-supported Android devices | Notes |
+| Format / common file type | Current build support | Practical baseline for Elovaire-supported devices | Notes |
 | --- | --- | --- | --- |
-| **MP3** (`.mp3`) | **Supported** | **8–320 kbps**, CBR or VBR, mono/stereo. Android does not publish a guaranteed MP3 sample-rate range in its platform table. | Media3 plays MP3 directly; Elovaire enables constant-bitrate seeking for streams that otherwise have limited seeking. |
-| **AAC-LC / HE-AAC** (`.m4a`, `.mp4`, `.aac` ADTS) | **Supported** | Standard decoded sample rates **8–48 kHz**; mono, stereo, 5.0 and 5.1 content. Android does not publish a general AAC bitrate ceiling in its platform table. | AAC-LC, HE-AACv1 and HE-AACv2 are available across the app's supported API range. ADTS AAC benefits from constant-bitrate seeking. |
-| **xHE-AAC** (`.m4a`, `.mp4`) | **Conditionally supported** | Standard decoded sample rates **8–48 kHz**, up to 8 channels. | Android platform decoder support begins at **Android 9 / API 28**; it is not guaranteed on Elovaire's minimum Android 8.1 / API 27 device. |
-| **AAC-ELD** | **Supported by platform decoder** | Decoded sample rates **16–48 kHz**, mono/stereo. | Mainly a low-delay AAC profile rather than a typical offline music-library format. |
-| **FLAC** (`.flac`; FLAC in Ogg/Matroska when recognized) | **Supported** | Mono/stereo, sample rates up to **48 kHz**; **16-bit recommended** and **24-bit decoded without dithering** according to Android platform documentation. | The current build uses Media3's extractor plus the Android FLAC decoder; it does not bundle a software FLAC extension. **32-bit/384 kHz is not an app-level guaranteed capability.** Higher-resolution success is device/route dependent. |
-| **WAV / linear PCM** (`.wav`) | **Supported** | Guaranteed platform baseline: **8-bit and 16-bit linear PCM**; playback sample rate is limited by hardware/output route. | Media3 plays WAV directly. The app disables Media3 32-bit float output, so no float-output high-resolution guarantee is advertised. |
-| **Ogg Vorbis** (`.ogg`) | **Supported** | Android provides a platform Vorbis decoder; no guaranteed bitrate or sample-rate ceiling is stated in the Android platform table. | Media3 supports Ogg containers containing Vorbis. |
-| **Opus** (`.ogg`, `.webm`; container-dependent) | **Supported with container caveats** | Android decoder support is available from Android 5.0+, therefore within Elovaire's API 27+ range; Android does not publish bitrate/sample-rate limits in its platform table. | Media3 supports Ogg/WebM containers with Opus. Opus in MP4 is an Android 10+ platform/container case and must not be treated as guaranteed on API 27–28. |
-| **AMR-NB** (`.amr`, `.3gp`) | **Technically supported** | **4.75–12.2 kbps at 8 kHz**. | Supported by Media3/Android but not a typical music-library format. |
-| **AMR-WB** (`.amr`, `.3gp`) | **Technically supported** | **6.60–23.85 kbps at 16 kHz**. | Supported by Media3/Android but not a typical music-library format. |
+| **MP3** (`.mp3`) | **Supported** | Platform MP3 decoder support is standard on Android; Media3 plays MP3 directly. | Elovaire enables constant-bitrate seeking to improve seeking on applicable files. |
+| **AAC-LC / HE-AAC / HE-AACv2** (`.m4a`, `.mp4`, `.aac` ADTS) | **Supported** | Supported across the app's API range. | ADTS AAC benefits from constant-bitrate seeking. |
+| **xHE-AAC** (`.m4a`, `.mp4`) | **Supported on all currently supported Android versions** | Elovaire's `minSdk = 29` already clears Android 9's platform requirement for xHE-AAC decoding. | The earlier "not guaranteed on API 27" warning is no longer applicable. |
+| **AAC-ELD** | **Supported by platform decoder** | Available on supported Android versions. | Mostly relevant to low-delay audio rather than typical music libraries. |
+| **FLAC** (`.flac`) | **Supported** | Android platform FLAC decode is available across Elovaire's supported API range. | The app relies on Media3 extraction plus platform decoding; it does not bundle a software FLAC decoder. |
+| **WAV / linear PCM** (`.wav`) | **Supported** | Standard PCM WAV playback is supported. | Elovaire explicitly leaves Media3 float output disabled, so this should not be documented as a universal high-resolution float-output path. |
+| **Ogg Vorbis** (`.ogg`) | **Supported** | Supported through Media3 Ogg container support plus platform Vorbis decode. | |
+| **Opus** (`.ogg`, `.webm`) | **Supported** | Elovaire's Android 10+ floor is already within the supported decoder range for Opus playback. | Ogg/WebM container handling comes from Media3. |
+| **AMR-NB / AMR-WB** (`.amr`, `.3gp`) | **Technically supported** | Platform support exists, but these are not normal music-library formats. | Media3 seeking caveats for AMR still apply. |
 
-### Formats not guaranteed by the current build
+### Formats that should not be documented as guaranteed
 
 | Format | Status | Reason |
 | --- | --- | --- |
-| **ALAC / Apple Lossless** (`.m4a`) | **Not guaranteed** | Media3 can decode ALAC through its optional FFmpeg extension, but this application does not declare or bundle that extension, and Android's baseline audio-support table does not list ALAC as a guaranteed platform codec. |
-| **32-bit / 96–384 kHz FLAC or WAV** | **Device-dependent; not guaranteed** | The current build relies on Android platform decoders/output routing and explicitly disables Media3 float output. No code or dependency in the app establishes a universal high-resolution capability. |
-| **DSD, WavPack, APE/Monkey's Audio, Musepack** | **Not declared / not guaranteed** | No corresponding bundled decoder extension or app-specific decoder implementation is present in the current dependency set. |
+| **ALAC / Apple Lossless** (`.m4a`) | **Not guaranteed** | The app does not bundle optional decoder extensions that would make ALAC a documented app-level capability, and Android does not list ALAC as a baseline platform audio format. |
+| **AIFF** (`.aiff`, `.aif`) | **Not guaranteed** | No app-specific decoder or documented Media3/Android baseline guarantee is declared in the current playback stack. |
+| **32-bit / 96-384 kHz FLAC or WAV** | **Device-dependent; not guaranteed** | Current code does not establish a universal high-resolution guarantee across all devices and routes. |
+| **DSD, WavPack, APE/Monkey's Audio, Musepack** | **Not declared / not guaranteed** | No bundled decoder implementation or extension support is declared for them. |
 
-### High-resolution and bit-perfect playback note
+### High-resolution and USB-DAC note
 
-Elovaire contains USB-DAC and bit-perfect routing logic, but the existence of a direct/bit-perfect path does not itself increase the set of codecs or resolution combinations that the Android decoder and output route can accept. The app should therefore document **verified device/USB-DAC combinations** separately from its guaranteed format support. In particular, a claim such as **FLAC 32-bit/384 kHz** requires device-and-route testing and should not be presented as universal support for the current build.
+Elovaire does include USB-DAC handling, preferred-device routing, hardware-volume integration for some USB routes, and a conditional direct-playback path. None of that should be described as a blanket codec or resolution guarantee. High-resolution success still depends on the specific device, Android build, route, and attached DAC.
+
+### Current UI state for playback effects
+
+The current UI is split across two places:
+
+- The **full Equalizer screen** currently contains the EQ graph, presets, tone-shaping controls, and the **Spaciousness** card with mode selection plus the **Effect strength** slider.
+- The **Reverb** controls are **still in Settings**, where the user can choose a `Dry` or `Wet` profile and adjust reverb duration.
+
+That means documentation should **not** say that reverb already lives inside the full Equalizer screen, because that is not the current shipped UI.
+
+### Reverb UI and effect refinement
+
+If the product direction is to consolidate audio effects into the dedicated EQ experience, the reverb UI should be moved into the **Spaciousness** card on the full Equalizer screen and placed directly under the **Effect strength** slider. Once that change ships, Settings should stop presenting reverb as a separate top-level effect control.
 
 ### Implementation notes
 
-- `DefaultExtractorsFactory.setConstantBitrateSeekingEnabled(true)` improves approximate seeking for applicable constant-bitrate MP3 and ADTS AAC files.
-- `DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER` prefers optional extension decoders only when they are included in the app package; none of Media3's optional audio decoder extensions are declared by the current Gradle dependencies.
-- `setEnableAudioFloatOutput(false)` keeps the `DefaultAudioSink` on integer rather than explicitly enabling the 32-bit float output path for high-resolution integer PCM or float PCM input.
+- `DefaultExtractorsFactory.setConstantBitrateSeekingEnabled(true)` is enabled.
+- `DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER` is enabled, but no optional decoder extensions are currently declared by Gradle.
+- `setEnableAudioFloatOutput(false)` is enabled.
+- `PlaybackManager` can rebuild the player to remove audio processors when direct playback is available and effects are inactive.
+- `PlaybackEffectsController` currently routes DSP through one in-app `EqualizerAudioProcessor`.
 
-### Sources
+### Source anchors in the current app
 
-- Application configuration: [`app/build.gradle.kts`](https://github.com/droidbeauty/elovaire-music/blob/main/app/build.gradle.kts), [`gradle/libs.versions.toml`](https://github.com/droidbeauty/elovaire-music/blob/main/gradle/libs.versions.toml), [`PlaybackManager.kt`](https://github.com/droidbeauty/elovaire-music/blob/main/app/src/main/java/com/elovaire/music/data/playback/PlaybackManager.kt), and [`ElovaireRenderersFactory.kt`](https://github.com/droidbeauty/elovaire-music/blob/main/app/src/main/java/com/elovaire/music/data/playback/ElovaireRenderersFactory.kt).
-- Android Developers: [Media3 ExoPlayer supported formats](https://developer.android.com/media/media3/exoplayer/supported-formats).
-- Android Developers: [Android platform supported media formats](https://developer.android.com/media/platform/supported-formats).
-- Android Developers: [`DefaultAudioSink.Builder.setEnableFloatOutput`](https://developer.android.com/reference/androidx/media3/exoplayer/audio/DefaultAudioSink.Builder#setEnableFloatOutput(boolean)).
+- `gradle/libs.versions.toml`
+- `app/build.gradle.kts`
+- `app/src/main/java/com/elovaire/music/data/playback/PlaybackManager.kt`
+- `app/src/main/java/com/elovaire/music/data/playback/ElovaireRenderersFactory.kt`
+- `app/src/main/java/com/elovaire/music/data/playback/PlaybackEffectsController.kt`
+- `app/src/main/java/com/elovaire/music/data/playback/EqualizerAudioProcessor.kt`
+- `app/src/main/java/com/elovaire/music/data/playback/BitPerfectUsbManager.kt`
+- `app/src/main/java/com/elovaire/music/ui/screens/ElovaireRoot.kt`
