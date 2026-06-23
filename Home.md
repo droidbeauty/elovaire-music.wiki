@@ -49,21 +49,6 @@ ui/theme/             Compose theme, colors, typography
 ui/components/        reusable UI pieces such as artwork
 ```
 
-## Recommended reading order
-
-1. [Build and Configuration](Build-and-Configuration.md)
-2. [Application Architecture](Application-Architecture.md)
-3. [State Management and MVVM](State-Management-and-MVVM.md)
-4. [Playback and Audio Pipeline](Playback-and-Audio-Pipeline.md)
-5. [Library Scanning and Persistence](Library-Scanning-and-Persistence.md)
-6. [Lyrics Framework](Lyrics-Framework.md)
-7. [UI, Navigation and Motion](UI-Navigation-and-Motion.md)
-8. [Artwork, Blur and Rendering](Artwork-Blur-and-Rendering.md)
-9. [Settings, Preferences and Playlists](Settings-Preferences-and-Playlists.md)
-10. [Updates and Releases](Updates-and-Releases.md)
-11. [Performance and Battery](Performance-and-Battery.md)
-12. [Testing, Debugging and Forking](Testing-Debugging-and-Forking.md)
-
 ## Development philosophy
 
 Elovaire keeps domain state outside composables whenever that state is shared, persistent, asynchronous, or performance-sensitive. Compose remains responsible for local visual state such as gestures, animations, focus, dialog visibility, and scroll state.
